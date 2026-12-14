@@ -135,7 +135,15 @@ Landing hits, taking hits and blocking all fill the ult meter. Ultimates can't b
 
 ## Verification
 
-Two self-checking testbenches print PASS or FAIL for every check.
+### ModelSim: UART bring-up test
+
+![ModelSim waveform of the UART receiver test](docs/modelsim_uart_test.png)
+
+Our first test of the controller link, run in ModelSim (`tb_rp2040_led_test.sv`). A simulated RP2040 sends a walking-1 pattern (`01`, `02`, `04` … `40`) and then a few mixed bytes on `rp_rx`. For every byte you can see `uart_state` step through the receiver states while `bit_index` counts the 8 data bits, then `rx_byte` latches the value and `LEDR` shows it on the board's LEDs.
+
+### Self-checking testbenches
+
+Two self-checking testbenches print PASS or FAIL for every check. The waveforms below come from running them in Verilator; `tb/wave_plot.py` draws each figure from the simulator's waveform (VCD) output.
 
 | Testbench | Checks | What it proves |
 |---|---|---|
