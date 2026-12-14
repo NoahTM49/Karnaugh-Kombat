@@ -15,7 +15,7 @@ Built by **Noah Morgan** and **Truss Erb** for CPE 200L (Digital Logic Design La
 ## Highlights
 
 - **All hardware:** the game is state machines, counters and datapaths running on the FPGA. Nothing runs on a CPU.
-- **Pixels computed on the fly:** there's no frame buffer and no stored sprites. A 2-stage pipelined renderer works out every pixel's color 25 million times a second and draws each fighter from geometry.
+- **Pixels computed:** there's no frame buffer and no stored sprites. A 2-stage pipelined renderer works out every pixel's color 25 million times a second and draws each fighter from geometry.
 - **Custom controllers:** an Arduino Nano and a Seeed XIAO RP2040, each with a joystick, two buttons and rumble motors in a 3D-printed case. They talk to the FPGA over UART at 115,200 baud.
 - **Self-checking testbenches:** two SystemVerilog testbenches, 14/14 checks passing.
 
