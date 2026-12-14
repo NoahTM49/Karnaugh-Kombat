@@ -1,2 +1,188 @@
-# Karnaugh-Kombat
-Karnaugh Kombat is a two player fighting game built entirely in FPGA hardware (no CPU) on the DE2-115 board. SystemVerilog, VGA renderer, and custom UART controllers with haptic feedback. 1st place of 56 teams, UNLV ECE (Electrical and Computer Engineering) Junior Design Competition.
+# Karnaugh Kombat
+
+**A two-player fighting game built entirely in FPGA hardware: no processor, no software, just SystemVerilog.**
+
+🏆 **1st place of 56 teams, UNLV ECE Junior Design Competition (December 2026)**
+
+<p align="center"><img src="media/gameplay.gif" width="560" alt="Karnaugh Kombat running on the DE2-115"></p>
+
+Eight fighters, each based on a digital-logic concept, battle in best-of-3 rounds on a 640×480 VGA display. Every round gets a new randomly generated background. Two homemade microcontroller controllers send their buttons to the FPGA over serial and buzz when their player gets hit.
+
+Built by **Noah Morgan** and **Truss Erb** for CPE 200L (Digital Logic Design Lab) at the University of Nevada, Las Vegas, on a Terasic DE2-115 (Intel Cyclone IV E).
+
+---
+
+## Highlights
+
+- **All hardware:** the game is state machines, counters and datapaths running on the FPGA. Nothing runs on a CPU.
+- **Pixels computed on the fly:** there's no frame buffer and no stored sprites. A 2-stage pipelined renderer works out every pixel's color 25 million times a second and draws each fighter from geometry.
+- **Custom controllers:** an Arduino Nano and a Seeed XIAO RP2040, each with a joystick, two buttons and rumble motors in a 3D-printed case. They talk to the FPGA over UART at 115,200 baud.
+- **Self-checking testbenches:** two SystemVerilog testbenches, 14/14 checks passing.
+
+![The DE2-115 with both controllers](media/setup.jpg)
+
+---
+
+## How it works
+
+### System overview
+
+![System block diagram](docs/fig1_system.png)
+
+Each controller connects to the DE2-115's 40-pin GPIO header with four wires: power, ground, TX (buttons in) and rumble (out). The Nano is a 5 V part, so its TX passes through a 1 kΩ / 2 kΩ voltage divider down to 3.3 V. The XIAO is already 3.3 V. Inside the FPGA, two `controller_rx` blocks turn the serial bytes into 7 button bits each, and `kk_core` produces the VGA output and the two rumble signals.
+
+### Inside `kk_core`
+
+![Submodules of kk_core](docs/fig2_kk_core.png)
+
+| Module | Job |
+|---|---|
+| `vgaController` | Counts through all 800 × 525 positions per frame and outputs the pixel `x, y` and sync pulses |
+| `videoGen` | Draws the random scenery (sun or moon, mountains, snow, river, clouds) and makes a new scene when asked |
+| `kk_game` | The rules. Once per frame: round state machine, both player state machines, hit detection, 16 projectiles, health, ult meters, the clock and rumble |
+| `kk_render` | Stage A works out every layer for the current pixel (background, 2 fighters, 16 projectiles, HUD). Stage B picks the top one and adds an outline |
+| `fighter_art`, `proj_art` | Draw one fighter or one projectile from shapes and math (2 and 16 copies) |
+
+The renderer takes two clocks, so the sync signals are delayed two clocks to match.
+
+### Game logic
+
+![Round and player state machines](docs/fig3_fsms.png)
+
+- **Round FSM:** SELECT → INTRO → FIGHT → ROUNDEND, looping until someone wins two rounds, then MATCHEND.
+- **Player FSM:** one per fighter. Its states include IDLE, ATTACK, AIR, DUCK, BLOCK, STUN and ULT.
+- **Move table:** attack states count frames against that fighter's entry in a move table in `kk_pkg.sv` (timing, reach, damage, stun, projectiles). One state machine runs all eight fighters; only the table entries change.
+- **Timing:** the game updates once per frame on a `tick` pulse at the start of vertical blanking, so its logic has a whole frame to settle. The `.sdc` file tells Quartus this with multicycle constraints.
+
+---
+
+## The controllers
+
+<p align="center"><img src="media/controller.jpg" width="380" alt="A controller in its 3D-printed case"></p>
+
+| | P1: Arduino Nano | P2: Seeed XIAO RP2040 |
+|---|---|---|
+| Logic level | 5 V (TX goes through a divider) | 3.3 V (direct) |
+| Attack / Block | D2 / D3 | D2 / D3 |
+| Stick X / Y / click (ult) | A7 / A6 / A5 | A0 / A1 / D4 |
+| TX → FPGA | TX (D1) → 1 kΩ → `GPIO[11]`, 2 kΩ to GND | D6 → `GPIO[27]` |
+| Rumble ← FPGA | `GPIO[10]` → D7 (10 kΩ pull-down) | `GPIO[26]` → D9 |
+| Motors | D5 PWM → 470 Ω → 2N2222 | D10 PWM → 470 Ω → 2N2222 |
+
+Every 15 ms the firmware reads the inputs and sends one byte:
+
+```
+bit   7   6     5      4       3     2    1      0
+      1   ULT   BLOCK  ATTACK  DOWN  UP   RIGHT  LEFT
+```
+
+Bit 7 is always 1, so the FPGA ignores any stray debug text, since ASCII characters have bit 7 = 0. If no byte arrives for 100 ms, the link drops and that player's buttons are released, so a pulled cable can't leave a button stuck on.
+
+---
+
+## The fighters
+
+| Fighter | Style | Ultimate |
+|---|---|---|
+| **AND** | Slow and heavy: both fists together hit hardest | **ALL ONES:** a giant screen-shaking slam |
+| **OR** | Fast and light: quick alternating punches | **ANY HIGH:** an 8-punch flurry |
+| **MEALY** | Shoots `x/y` transition labels; extra damage against an attacking opponent | **1/1 OUT:** a big beam |
+| **MOORE** | S0 → S1 → S2 state combo shown on its body | **STATE LOCK:** freezes the opponent |
+| **FLIP-FLOP** | Throws its flip-flops (sandals) | **CLOCK EDGE:** sandals rain down on each clock edge |
+| **LFSR** | Random damage from its own shift register | **SHIFT STORM:** random bits rain down |
+| **ALU** | ADD, SUB (heals) and XOR (steals ult meter) | **OVERFLOW:** fires `FFFF` that wraps around the screen |
+| **COUNTER** | Each hit in a row does more damage | **TERMINAL COUNT:** a 3-2-1 bomb |
+
+**Controls:** stick to walk, jump and duck; attack button for combos (tap again mid-hit to chain); hold block to block while facing the attacker; click the stick for your ultimate when the meter is full. Landing hits, taking hits and blocking all fill the meter. Ultimates can't be blocked.
+
+<p align="center"><img src="media/select_screen.jpg" width="560" alt="Character select on the real monitor"></p>
+
+---
+
+## Verification
+
+Two self-checking testbenches print PASS or FAIL for every check.
+
+**`tb_controller_rx` (5/5 pass):** plays the role of a controller at 115,200 baud. Two valid button bytes set the right buttons, a debug byte with bit 7 = 0 is ignored, and silence makes the link time out and release every button.
+
+![tb_controller_rx waveform](docs/fig4_tb_controller_rx.png)
+
+**`tb_kk_game` (9/9 pass):** speeds up the frame tick so a whole sequence simulates quickly. Both players lock in, the intro lasts exactly 120 frames, P1 walks over and attacks, and P2 loses health, gets stunned and its rumble line turns on.
+
+![tb_kk_game waveform](docs/fig5_tb_kk_game.png)
+
+---
+
+## Build and run
+
+### FPGA (Quartus II 13.1 or newer)
+
+`rtl/` is a complete Quartus project. `KKVga.qsf` sets the device (EP4CE115F29C7), the file order and every DE2-115 pin used.
+
+1. Open `rtl/KKVga.qpf` in Quartus.
+2. **Processing → Start Compilation.**
+3. **Tools → Programmer**, then load `output_files/KKVga.sof` onto the board.
+
+The board works without controllers too: flip **SW[17]** up and use SW[6:0] for P1 and SW[13:7] for P2. The green LEDs show each controller's link, and the red LEDs show the buttons the FPGA sees. Press **KEY[0]** to reset.
+
+### Controllers (Arduino IDE)
+
+- **Nano:** `controller/kk_controller_nano/`. Unplug the TX wire while uploading, since it shares the USB serial line.
+- **XIAO RP2040:** `controller/kk_controller_xiao/`. Select the *Seeed XIAO RP2040* board.
+- If a stick's directions are reversed, set `SWAP_LR` / `SWAP_UD` at the top of the sketch.
+
+| GPIO header pin | Signal |
+|---|---|
+| 14 (`GPIO[11]`) | P1 TX in, through the divider |
+| 13 (`GPIO[10]`) | P1 rumble out |
+| 32 (`GPIO[27]`) | P2 TX in |
+| 31 (`GPIO[26]`) | P2 rumble out |
+| 11 / 12 | 5 V / GND for the Nano |
+| 29 / 30 | 3.3 V / GND for the XIAO |
+
+### Simulation (Verilator)
+
+```bash
+make tb     # run both self-checking testbenches
+make lint   # lint the full design, including the board top level
+make test   # simulate a scripted best-of-3 match and save frames to test_frames/
+```
+
+---
+
+## Repository layout
+
+```
+rtl/          SystemVerilog design + Quartus project (.qpf, .qsf, .sdc)
+  KKVga.sv          top level: clock, reset, GPIO, LEDs, switch fallback
+  controller_rx.sv  serial byte → 7 button bits, 100 ms link timeout
+  uart_rx.sv        115,200-baud 8N1 receiver
+  kk_core.sv        connects video timing, background, game and renderer
+  kk_game.sv        game rules, updated once per frame
+  kk_render.sv      2-stage pixel pipeline
+  fighter_art.sv    fighter drawing
+  proj_art.sv       projectile drawing
+  kk_pkg.sv         types, constants and the move table
+  kk_draw_pkg.sv    circle, text and 7-segment helpers
+  kk_font_pkg.sv    5×7 font
+  vga.sv            VGA timing controller (from the course lab)
+  background.sv     random scenery generator (from our earlier lab)
+tb/           self-checking testbenches + waveform plotting script
+sim/          frame-by-frame Verilator simulator and demo script
+controller/   Arduino firmware for both controllers
+docs/         block diagrams and testbench waveforms
+media/        photos and gameplay GIF
+```
+
+---
+
+## What we learned
+
+- **Check your tool's language support early.** Quartus II 13.1 rejected several newer SystemVerilog constructs, so we rewrote them in older forms.
+- **Simulation isn't synthesis.** Every letter on screen lost a column on the real board but not in simulation. Quartus sized a computed bit index differently, and a `case` statement fixed it.
+- **Give slow logic the time it really has.** Capturing inputs once per frame and declaring multicycle paths let the game logic meet timing.
+- **Mind your voltages.** A 5 V microcontroller can't drive 3.3 V FPGA pins directly, and a floating input will pick up noise. A voltage divider and pull-down resistors fixed both.
+
+---
+
+*Karnaugh Kombat: Noah Morgan and Truss Erb, CPE 200L, University of Nevada, Las Vegas, Fall 2026.*
