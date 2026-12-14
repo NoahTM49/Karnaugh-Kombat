@@ -6,6 +6,7 @@
 
 <p align="center"><img src="media/gameplay.gif" width="560" alt="Karnaugh Kombat running on the DE2-115"></p>
 
+▶️ **[Watch the full 1-minute demo on YouTube](https://www.youtube.com/watch?v=oIcZQGN9OkA)**
 Eight fighters, each based on a digital-logic concept, battle in best-of-3 rounds on a 640×480 VGA display. Every round gets a new randomly generated background. Two homemade microcontroller controllers send their buttons to the FPGA over serial and buzz when their player gets hit.
 
 Built by **Noah Morgan** and **Truss Erb** for CPE 200L (Digital Logic Design Lab) at the University of Nevada, Las Vegas, on a Terasic DE2-115 (Intel Cyclone IV E).
